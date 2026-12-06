@@ -8,6 +8,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Mpris
+import Quickshell.Hyprland
 
 /**
  * Local music library + recently played history for the bar's music picker.
@@ -33,6 +34,36 @@ Singleton {
     function openPicker(screenName) {
         root.pickerScreen = screenName ?? "";
         root.pickerOpen = true;
+    }
+
+    // `qs -c ii ipc call musicPicker toggle` (handy for a Hyprland keybind)
+    IpcHandler {
+        target: "musicPicker"
+        function toggle(): void {
+            if (root.pickerOpen)
+                root.pickerOpen = false;
+            else
+                root.openPicker(Hyprland.focusedMonitor?.name ?? "");
+        }
+        function open(): void {
+            root.openPicker(Hyprland.focusedMonitor?.name ?? "");
+        }
+        function close(): void {
+            root.pickerOpen = false;
+        }
+        function youtube(): void { // open straight on the YouTube page
+            root.pickerPage = "youtube";
+            root.openPicker(Hyprland.focusedMonitor?.name ?? "");
+        }
+    }
+    property string pickerPage: "home" // page to show when the picker opens
+    IpcHandler {
+        target: "musicSearch"
+        function search(query: string): void { // `qs -c ii ipc call musicSearch search "artist song"`
+            YtMusic.search(query);
+            root.pickerPage = "youtube";
+            root.openPicker(Hyprland.focusedMonitor?.name ?? "");
+        }
     }
 
     // Track title for any MPRIS player; falls back to the file name when the

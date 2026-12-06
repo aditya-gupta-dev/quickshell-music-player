@@ -55,7 +55,8 @@ Item {
     onOpenChanged: {
         if (open) {
             root.updateAnchor();
-            root.page = "home";
+            root.page = MusicLibrary.pickerPage;
+            MusicLibrary.pickerPage = "home";
             root.ytSelected = null;
             MusicLibrary.rescan();
         }

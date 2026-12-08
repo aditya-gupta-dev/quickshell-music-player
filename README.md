@@ -12,8 +12,8 @@ Requires `yt-dlp`, `vlc`, `ffmpeg`, `kdialog` and `python3`.
 
 ```sh
 sudo pacman -S --needed yt-dlp vlc ffmpeg kdialog python
-git clone https://github.com/aditya-gupta-dev/ii-music-picker
-cd ii-music-picker
+git clone https://github.com/aditya-gupta-dev/quickshell-music-player
+cd quickshell-music-player
 ./install.sh            # or: ./install.sh /path/to/quickshell/ii
 ```
 

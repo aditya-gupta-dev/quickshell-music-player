@@ -81,7 +81,35 @@ if "ii-music-picker" not in s:
     if not re.search(r"^import qs$", s, re.M):
         s = sub(s, r"^(import qs\.modules\.common\n)", r"import qs\n\1", "imports", re.M)
     s = sub(s, r"StringUtils\.cleanMusicTitle\(root\.player\?\.trackTitle\)", "MusicLibrary.titleForPlayer(root.player)", "track title")
-    s = sub(s, r"^([ \t]*)(RippleButton \{\s*\n\s*id: playPauseButton)", r'''\1RippleButton { // ii-music-picker: change song
+    s = sub(s, r"^([ \t]*)(RippleButton \{\s*\n\s*id: playPauseButton)", r'''\1RippleButton { // ii-music-picker: close player & free memory
+\1    anchors.right: changeSongButton.left
+\1    anchors.rightMargin: 2
+\1    anchors.verticalCenter: playPauseButton.verticalCenter
+\1    implicitWidth: 36
+\1    implicitHeight: 36
+\1    buttonRadius: Appearance.rounding.full
+\1    colBackground: ColorUtils.transparentize(blendedColors.colSecondaryContainer, 1)
+\1    colBackgroundHover: blendedColors.colSecondaryContainerHover
+\1    colRipple: blendedColors.colSecondaryContainerActive
+\1    onClicked: {
+\1        if (MprisController.players.length <= 1)
+\1            GlobalStates.mediaControlsOpen = false;
+\1        MusicLibrary.closePlayer(root.player);
+\1    }
+\1    contentItem: MaterialSymbol {
+\1        iconSize: Appearance.font.pixelSize.larger
+\1        horizontalAlignment: Text.AlignHCenter
+\1        verticalAlignment: Text.AlignVCenter
+\1        color: blendedColors.colOnSecondaryContainer
+\1        text: "delete"
+\1    }
+\1    StyledToolTip {
+\1        text: Translation.tr("Close player & free memory")
+\1    }
+\1}
+
+\1RippleButton { // ii-music-picker: change song
+\1    id: changeSongButton
 \1    anchors.right: playPauseButton.left
 \1    anchors.rightMargin: 6
 \1    anchors.verticalCenter: playPauseButton.verticalCenter

@@ -246,6 +246,43 @@ echo DONE`
         }
     }
 
+    // Stop a player and free its memory. The picker's own headless VLC is killed (found by
+    // asking D-Bus for the player's PID, so other VLC windows are never touched); any other
+    // app is asked to quit, or just stopped if it doesn't allow quitting.
+    function closePlayer(player) {
+        if (!player)
+            return;
+        closeProc.player = player;
+        closeProc.command = ["bash", "-c", root.closeScript, "qs-music-close", player.dbusName ?? ""];
+        closeProc.running = true;
+    }
+
+    readonly property string closeScript: `
+pid=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s "$1" 2>/dev/null | awk '{print $2}')
+if [ -n "$pid" ] && [ "$(head -c 12 "/proc/$pid/cmdline" 2>/dev/null)" = "qs-music-vlc" ]; then
+    kill "$pid" && echo killed
+else
+    echo other
+fi`
+
+    Process {
+        id: closeProc
+        property var player: null
+        stdout: StdioCollector {
+            id: closeOut
+        }
+        onExited: (exitCode, exitStatus) => {
+            const p = closeProc.player;
+            closeProc.player = null;
+            if (closeOut.text.includes("killed") || !p)
+                return;
+            if (p.canQuit)
+                p.quit();
+            else
+                p.stop();
+        }
+    }
+
     // Play one song, then continue through `context` (list of paths) after it.
     function playFrom(path, context) {
         let queue = [path];

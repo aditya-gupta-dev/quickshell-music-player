@@ -51,6 +51,9 @@ Singleton {
         function close(): void {
             root.pickerOpen = false;
         }
+        function play(path: string): void { // play a file (checked like any other play)
+            root.playFrom(path, [path]);
+        }
         function youtube(): void { // open straight on the YouTube page
             root.pickerPage = "youtube";
             root.openPicker(Hyprland.focusedMonitor?.name ?? "");
@@ -126,16 +129,121 @@ Singleton {
         historyFile.setText(JSON.stringify(root.history, null, 2));
     }
 
-    // Plays `paths` in order (or shuffled). Replaces any previous picker-started playback.
+    // ── Playback ────────────────────────────────────────────────────────────
+    signal playStarted()
+    signal playFailed(string path, string title, string reason)
+
+    // Plays `paths` in order (or shuffled), replacing any previous picker-started playback.
+    // Files are checked first: if the chosen song is missing / unreadable / not audio, nothing
+    // plays, it is removed from Recent and playFailed() is emitted (or a notification is sent
+    // when the picker is closed). Other queued songs that no longer exist are silently dropped.
     function playQueue(paths, shuffle) {
         if (!paths || paths.length === 0)
             return;
-        if (!shuffle)
-            root.addToHistory(paths[0]);
+        const primary = shuffle ? "" : paths[0];
+        const rest = shuffle ? paths : paths.slice(1);
+        checkProc.pendingCommand = ["bash", "-c", root.checkScript, "qs-music-check", primary, ...rest];
+        checkProc.pendingShuffle = shuffle;
+        if (checkProc.running)
+            checkProc.running = false; // onExited starts the pending check
+        else
+            checkProc.startPending();
+    }
+
+    readonly property string checkScript: `
+f=$1; shift
+if [ -n "$f" ]; then
+    if [ ! -e "$f" ]; then echo "ERR missing"; exit 0; fi
+    if [ ! -f "$f" ]; then echo "ERR notfile"; exit 0; fi
+    if [ ! -r "$f" ]; then echo "ERR noperm"; exit 0; fi
+    if ! out=$(timeout 10 ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$f" 2>&1); then
+        echo "ERR decode \${out%%$'\n'*}"; exit 0
+    fi
+    case $out in *audio*) ;; *) echo "ERR noaudio"; exit 0 ;; esac
+    printf 'OK\t%s\n' "$f"
+fi
+for g in "$@"; do
+    if [ -f "$g" ] && [ -r "$g" ]; then printf 'OK\t%s\n' "$g"; else printf 'GONE\t%s\n' "$g"; fi
+done
+echo DONE`
+
+    function reasonText(code, detail) {
+        switch (code) {
+        case "missing": return Translation.tr("This file was deleted or moved.");
+        case "notfile": return Translation.tr("This isn't a regular file.");
+        case "noperm": return Translation.tr("Permission denied: you can't read this file.");
+        case "noaudio": return Translation.tr("This file has no audio track.");
+        case "decode": return Translation.tr("Can't play this file. It may be corrupted or not audio.") + (detail ? `\n${detail.replace(/^\[[^\]]*\]\s*/, "")}` : "");
+        default: return Translation.tr("Couldn't play this file.");
+        }
+    }
+
+    function _launch(paths, shuffle) {
         const script = 'pkill -f "^qs-music-vlc" ; sleep 0.15; '
             + 'exec -a qs-music-vlc /usr/bin/vlc -I dummy --no-video --no-one-instance --play-and-exit '
             + (shuffle ? '--random ' : '') + '"$@"';
         Quickshell.execDetached(["bash", "-c", script, "qs-music", ...paths]);
+    }
+
+    function _fail(path, reason) {
+        const title = path ? root.titleFromPath(path) : "";
+        if (path)
+            root.removeFromHistory(path);
+        root.playFailed(path, title, reason);
+        if (!root.pickerOpen)
+            Quickshell.execDetached(["notify-send", "-a", "Music", "-u", "critical", "-i", "dialog-error",
+                title ? Translation.tr("Can't play “%1”").arg(title) : Translation.tr("Can't play music"), reason]);
+    }
+
+    function _onChecked(output, primary, shuffle) {
+        const lines = output.split("\n");
+        const err = lines.find(l => l.startsWith("ERR "));
+        if (err) {
+            const parts = err.slice(4).split(" ");
+            root._fail(primary, root.reasonText(parts[0], parts.slice(1).join(" ").trim()));
+            root.rescan();
+            return;
+        }
+        const ok = lines.filter(l => l.startsWith("OK\t")).map(l => l.slice(3));
+        const gone = new Set(lines.filter(l => l.startsWith("GONE\t")).map(l => l.slice(5)));
+        if (gone.size > 0) {
+            root.history = root.history.filter(item => !gone.has(item.path));
+            historyFile.setText(JSON.stringify(root.history, null, 2));
+            root.rescan();
+        }
+        if (ok.length === 0) {
+            root._fail("", Translation.tr("No playable songs found in ~/Music."));
+            return;
+        }
+        if (primary)
+            root.addToHistory(primary);
+        root._launch(ok, shuffle);
+        root.playStarted();
+    }
+
+    Process {
+        id: checkProc
+        property var pendingCommand: null
+        property bool pendingShuffle: false
+        property string primary: ""
+        property bool shuffle: false
+        function startPending() {
+            checkProc.command = checkProc.pendingCommand;
+            checkProc.primary = checkProc.pendingCommand[4];
+            checkProc.shuffle = checkProc.pendingShuffle;
+            checkProc.pendingCommand = null;
+            checkProc.running = true;
+        }
+        stdout: StdioCollector {
+            id: checkOut
+        }
+        onExited: (exitCode, exitStatus) => {
+            if (checkProc.pendingCommand) { // superseded by a newer request
+                checkProc.startPending();
+                return;
+            }
+            root._onChecked(checkOut.text, checkProc.primary, checkProc.shuffle);
+        }
     }
 
     // Play one song, then continue through `context` (list of paths) after it.
@@ -154,9 +262,8 @@ Singleton {
     }
 
     function resumeLast() {
-        const existing = root.history.filter(item => root.library.some(l => l.path === item.path));
-        if (existing.length > 0)
-            root.playFrom(existing[0].path, root.library.map(item => item.path));
+        if (root.history.length > 0)
+            root.playFrom(root.history[0].path, root.library.map(item => item.path));
         else
             root.shuffleAll();
     }

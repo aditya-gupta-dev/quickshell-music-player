@@ -24,7 +24,8 @@ Quickshell reloads on its own. To remove it, run `./uninstall.sh`, which restore
 - **Click the media widget** ("No media") to open the dropdown. While something is playing, open it from the ♫ button in the media controls.
 - **Play / Recent / Open file:** resume your last song, shuffle `~/Music`, replay a recent song (right-click removes it), or pick a file with the file dialog.
 - **YouTube:** type a search or paste a link, choose a result, then a quality: the original stream, MP3 at 320, 192 or 128 kbps, or a single exact stream. Downloads go to `~/Music/YouTube` with title tags, and appear with progress bars that you can cancel or play from.
-- **Keybind / scripts:** `qs -c ii ipc call musicPicker toggle` (also `open`, `close`, `youtube`), or `qs -c ii ipc call musicSearch search "artist song"`. For example: `bind = SUPER, M, exec, qs -c ii ipc call musicPicker toggle`.
+- **Keybind / scripts:** `qs -c ii ipc call musicPicker toggle` (also `open`, `close`, `youtube`, `play <path>`), or `qs -c ii ipc call musicSearch search "artist song"`. For example: `bind = SUPER, M, exec, qs -c ii ipc call musicPicker toggle`.
+- **Broken files:** every file is checked before it plays (does it exist, can you read it, does it contain audio). If the check fails, the picker shows why and removes the song from Recent; when the picker is closed you get a notification instead.
 - **Playback** runs through a headless VLC, which shows up in the bar and media controls like any other player. Songs without tags show their file name instead of "No media".
 - **Performance:** yt-dlp runs as separate low-priority (`nice`) processes. The shell only reads small JSON lines from them, so searches and downloads don't freeze the bar.
 

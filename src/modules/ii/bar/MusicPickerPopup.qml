@@ -53,6 +53,7 @@ Item {
     }
 
     onOpenChanged: {
+        root.errorTitle = "";
         if (open) {
             root.updateAnchor();
             root.page = MusicLibrary.pickerPage;
@@ -65,6 +66,32 @@ Item {
     function playAndClose(fn) {
         fn();
         root.closeRequested();
+    }
+
+    // Play actions: the service checks the file first, so close only once playback really starts
+    function play(fn) {
+        root.errorTitle = "";
+        fn();
+    }
+
+    property string errorTitle: ""
+    property string errorMessage: ""
+    Connections {
+        target: MusicLibrary
+        function onPlayStarted() {
+            if (root.open)
+                root.closeRequested();
+        }
+        function onPlayFailed(path, title, reason) {
+            root.errorTitle = title ? Translation.tr("Can't play “%1”").arg(title) : Translation.tr("Can't play music");
+            root.errorMessage = path ? `${reason}\n${Translation.tr("Removed from Recent.")}` : reason;
+            errorHideTimer.restart();
+        }
+    }
+    Timer {
+        id: errorHideTimer
+        interval: 7000
+        onTriggered: root.errorTitle = ""
     }
 
     function goBack() {
@@ -314,6 +341,82 @@ Item {
                         animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
                     }
 
+                    // Error banner (missing / unreadable / broken file)
+                    Rectangle {
+                        id: errorBanner
+                        z: 10
+                        readonly property bool shown: root.errorTitle.length > 0
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: shown ? 6 : -height - 10
+                        Behavior on anchors.bottomMargin {
+                            animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
+                        }
+                        opacity: shown ? 1 : 0
+                        Behavior on opacity {
+                            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                        }
+                        visible: opacity > 0
+                        implicitHeight: errorRow.implicitHeight + 20
+                        radius: Appearance.rounding.small
+                        color: Appearance.colors.colErrorContainer
+
+                        MouseArea { // swallow clicks so they don't hit the list below
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onContainsMouseChanged: containsMouse ? errorHideTimer.stop() : errorHideTimer.restart()
+                        }
+
+                        RowLayout {
+                            id: errorRow
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 6
+                            spacing: 10
+                            MaterialSymbol {
+                                Layout.alignment: Qt.AlignTop
+                                text: "error"
+                                fill: 1
+                                iconSize: 22
+                                color: Appearance.m3colors.m3onErrorContainer
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    text: root.errorTitle
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                    color: Appearance.m3colors.m3onErrorContainer
+                                }
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 4
+                                    elide: Text.ElideRight
+                                    text: root.errorMessage
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                    color: Appearance.m3colors.m3onErrorContainer
+                                    opacity: 0.85
+                                }
+                            }
+                            IconButton {
+                                Layout.alignment: Qt.AlignTop
+                                size: 30
+                                iconName: "close"
+                                colBackground: ColorUtils.transparentize(Appearance.colors.colErrorContainer, 1)
+                                colBackgroundHover: Appearance.colors.colErrorContainerHover
+                                colRipple: Appearance.colors.colErrorContainerActive
+                                iconColor: Appearance.m3colors.m3onErrorContainer
+                                onClicked: root.errorTitle = ""
+                            }
+                        }
+                    }
+
                     // ════════════════════════ HOME ════════════════════════
                     ColumnLayout {
                         id: homePage
@@ -345,7 +448,7 @@ Item {
                                     if (controlsPlayer)
                                         root.activePlayer.togglePlaying();
                                     else
-                                        root.playAndClose(() => MusicLibrary.resumeLast());
+                                        root.play(() => MusicLibrary.resumeLast());
                                 }
                                 contentItem: MaterialSymbol {
                                     horizontalAlignment: Text.AlignHCenter
@@ -391,7 +494,7 @@ Item {
                                 size: 40
                                 tooltip: Translation.tr("Shuffle all")
                                 enabled: MusicLibrary.library.length > 0
-                                onClicked: root.playAndClose(() => MusicLibrary.shuffleAll())
+                                onClicked: root.play(() => MusicLibrary.shuffleAll())
                             }
                         }
 
@@ -466,7 +569,7 @@ Item {
                                     width: songList.width
                                     implicitHeight: 48
                                     buttonRadius: Appearance.rounding.verysmall
-                                    onClicked: root.playAndClose(() => MusicLibrary.playFrom(songItem.modelData.path, songList.paths))
+                                    onClicked: root.play(() => MusicLibrary.playFrom(songItem.modelData.path, songList.paths))
                                     altAction: () => MusicLibrary.removeFromHistory(songItem.modelData.path)
 
                                     contentItem: RowLayout {
@@ -975,7 +1078,7 @@ Item {
                                             iconColor: Appearance.colors.colOnPrimary
                                             onClicked: {
                                                 const path = dlRow.dl.path;
-                                                root.playAndClose(() => MusicLibrary.playFrom(path, [path]));
+                                                root.play(() => MusicLibrary.playFrom(path, [path]));
                                             }
                                         }
                                         IconButton {
